@@ -3,8 +3,6 @@ name = "spec-ops"
 version = "0.1.0"
 description = "SpecOps: Opinionated Project Management as Code and Autonomous Delivery Engine"
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
 authors = [
     { name = "Ty Evans", email = "tyler@poorlythoughtout.com" }
 ]
