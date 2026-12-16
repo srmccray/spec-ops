@@ -181,4 +181,4 @@ backlog_isolation = true
 
 ## License
 
-MIT
+[MIT](LICENSE)
