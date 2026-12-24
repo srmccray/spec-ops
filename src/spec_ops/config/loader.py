@@ -174,6 +174,7 @@ def load_config(config_path: Path | None = None, root_dir: Path | None = None) -
             sandbox_enabled=sec_data.get("sandbox_enabled", True),
             allowed_commands=list(sec_data.get("allowed_commands", ["pytest", "git", "uv"])),
             reporting_contact=sec_data.get("reporting_contact", "security@example.com"),
+            secret_scan_exclude=[str(g) for g in sec_data.get("secret_scan_exclude", []) if str(g).strip()],
             pgp_fingerprint=sec_data.get("pgp_fingerprint", "ABCD 1234 EF56 7890 ABCD 1234 EF56 7890 SPEC OPS1"),
             licenses=license_settings,
             allowed_licenses=allowed,

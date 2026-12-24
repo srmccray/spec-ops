@@ -7,6 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from .allowlist import filter_excluded_paths, is_sri_hash, load_secret_scan_excludes
 from .dotfiles import EXCLUDED_SCAN_DIRS, scan_dotfiles
 from .entropy import is_high_entropy, mask_secret, shannon_entropy
 from .models import DotfileViolation, SecretScanReport, SecretViolation
@@ -138,6 +139,8 @@ def scan_line(
     assign_th = threshold if threshold is not None else 3.6
     for m in ASSIGNMENT_CANDIDATE_PATTERN.finditer(line):
         token = m.group(1)
+        if is_sri_hash(token):
+            continue
         if token not in seen_tokens and is_high_entropy(token, threshold=assign_th, min_length=16):
             violations.append(SecretViolation(
                 file_path=file_path,
@@ -152,6 +155,8 @@ def scan_line(
     quoted_th = max(threshold, 4.0) if threshold is not None else 4.2
     for m in QUOTED_TOKEN_PATTERN.finditer(line):
         token = m.group(1)
+        if is_sri_hash(token):
+            continue
         if token not in seen_tokens and is_high_entropy(token, threshold=quoted_th, min_length=32):
             violations.append(SecretViolation(
                 file_path=file_path,
@@ -266,8 +271,28 @@ def scan_worktree(
     root_dir: Path,
     staged_only: bool = False,
     threshold: float | None = None,
+    exclude_globs: list[str] | None = None,
 ) -> SecretScanReport:
-    """Scans worktree changes (staged or full worktree diffs) for credentials."""
+    """Scans worktree changes (staged or full worktree diffs) for credentials.
+
+    ``exclude_globs`` defaults to ``[security] secret_scan_exclude`` from the
+    repository's specops.toml; matching paths are not reported.
+    """
+    globs = load_secret_scan_excludes(root_dir) if exclude_globs is None else exclude_globs
+    report = _scan_worktree_unfiltered(root_dir, staged_only=staged_only, threshold=threshold)
+    if not globs:
+        return report
+    return SecretScanReport(
+        secret_violations=filter_excluded_paths(report.secret_violations, globs),
+        dotfile_violations=report.dotfile_violations,
+    )
+
+
+def _scan_worktree_unfiltered(
+    root_dir: Path,
+    staged_only: bool = False,
+    threshold: float | None = None,
+) -> SecretScanReport:
     is_git_repo = (root_dir / ".git").exists()
 
     if staged_only and is_git_repo:

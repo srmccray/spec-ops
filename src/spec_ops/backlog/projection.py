@@ -15,6 +15,7 @@ from eventsource import DomainEvent
 from ..core.event_store import register_projection_handler, register_task_replayer
 from ..core.models import Task
 from ..core.parser import parse_task
+from .relink import relink_moved_file
 from .decider import TaskDecider, TaskState
 from .events import (
     TaskClaimed,
@@ -86,7 +87,9 @@ def _move_and_save_task(task: Task, folder: str, backlog_dir: Path, status: str,
     task.status = status
     dest = target_dir / task.file_path.name
     if task.file_path.exists() and task.file_path.resolve() != dest.resolve():
-        task.file_path.rename(dest)
+        old_path = task.file_path
+        old_path.rename(dest)
+        relink_moved_file(backlog_dir.parent, old_path, dest)
     task.file_path = dest
     write_task_file(task)
     _sync_priority_entry(backlog_dir, canonical_id, status, folder, dest.name)

@@ -13,6 +13,7 @@ from ..core.models import Task
 from ..core.parser import FRONTMATTER_PATTERN, extract_frontmatter, parse_priority_ranks, parse_task
 
 
+from .relink import relink_moved_file
 from .task_serializer import write_task_file
 
 
@@ -81,7 +82,9 @@ class BacklogQueue:
         task.status = "Refined"
         task.unblocked = False
         if task.file_path.exists() and task.file_path != dest:
-            task.file_path.rename(dest)
+            old_path = task.file_path
+            old_path.rename(dest)
+            relink_moved_file(self.backlog_dir.parent, old_path, dest)
         task.file_path = dest
         write_task_file(task)
         self._sync_priority_file(task, "Refined", "refined")
@@ -106,7 +109,9 @@ class BacklogQueue:
             task.claimed_by = ""
             task.branch = ""
             if task.file_path.exists() and task.file_path != dest:
-                task.file_path.rename(dest)
+                old_path = task.file_path
+                old_path.rename(dest)
+                relink_moved_file(self.backlog_dir.parent, old_path, dest)
             task.file_path = dest
             write_task_file(task)
             self._sync_priority_file(task, "Complete", "complete")

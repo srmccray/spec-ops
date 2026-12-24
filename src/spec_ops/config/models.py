@@ -92,6 +92,7 @@ class SecuritySettings:
     sandbox_enabled: bool = True
     allowed_commands: list[str] = field(default_factory=lambda: ["pytest", "git", "uv"])
     reporting_contact: str = "security@example.com"
+    secret_scan_exclude: list[str] = field(default_factory=list)
     pgp_fingerprint: str = "ABCD 1234 EF56 7890 ABCD 1234 EF56 7890 SPEC OPS1"
     licenses: LicenseSettings = field(default_factory=LicenseSettings)
     allowed_licenses: list[str] = field(default_factory=list)
