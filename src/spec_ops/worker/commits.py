@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 VALID_CONVENTIONAL_TYPES = {
@@ -207,3 +208,88 @@ def parse_commit_trailers(commit_text: str) -> dict[str, str]:
             key, val = m.group(1), m.group(2).strip()
             trailers[key] = val
     return trailers
+
+
+_TRAILER_LINE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*):\s+(\S.*)$")
+_CONVENTIONAL_SUBJECT = re.compile(r"^[a-z]+(?:\([^)]+\))?!?:\s+\S")
+
+
+def split_commit_message(message: str) -> tuple[str, str, list[tuple[str, str]]]:
+    """Split a commit message into (subject, body, trailers).
+
+    Trailers are the final paragraph when every line in it is ``Key: value``
+    (git's trailer convention); otherwise the message has no trailers.
+    """
+    lines = message.strip("\n").splitlines()
+    if not lines:
+        return "", "", []
+    subject = lines[0].strip()
+    paragraphs = "\n".join(lines[1:]).strip("\n").split("\n\n")
+    trailers: list[tuple[str, str]] = []
+    last = [ln for ln in paragraphs[-1].splitlines() if ln.strip()] if paragraphs else []
+    if last and all(_TRAILER_LINE.match(ln.strip()) for ln in last):
+        for ln in last:
+            m = _TRAILER_LINE.match(ln.strip())
+            assert m is not None
+            trailers.append((m.group(1), m.group(2).strip()))
+        paragraphs = paragraphs[:-1]
+    body = "\n\n".join(p.strip("\n") for p in paragraphs if p.strip())
+    return subject, body, trailers
+
+
+def compose_squash_commit_message(task_or_meta: Any, branch_messages: Sequence[str]) -> str:
+    """Compose the squash-merge message for a task branch from its own commits.
+
+    - Subject: the first branch commit with a Conventional subject naming the
+      task (keeps ``ci(...)``/``docs(...)`` types); otherwise the generated subject.
+    - Body: that commit's body; other commits contribute ``* <subject>`` plus body.
+    - Trailers: ordered union of every branch trailer, with exactly one
+      ``SpecOps-Task`` naming the integrated task, placed first.
+    """
+    task_id = _normalize_task_id(task_or_meta, upper=True)
+    parsed = [split_commit_message(m) for m in branch_messages if m and m.strip()]
+
+    lead_idx = next(
+        (
+            i
+            for i, (subj, _, _) in enumerate(parsed)
+            if _CONVENTIONAL_SUBJECT.match(subj) and task_id.lower() in subj.lower()
+        ),
+        None,
+    )
+    subject = parsed[lead_idx][0] if lead_idx is not None else build_commit_subject(task_or_meta)
+
+    sections: list[str] = []
+    if lead_idx is not None and parsed[lead_idx][1]:
+        sections.append(parsed[lead_idx][1])
+    for i, (subj, body, _) in enumerate(parsed):
+        if i == lead_idx:
+            continue
+        sections.append(f"* {subj}" + (f"\n\n{body}" if body else ""))
+
+    trailers: list[tuple[str, str]] = [("SpecOps-Task", task_id)]
+    for _, _, items in parsed:
+        for key, value in items:
+            if key.lower() == "specops-task":
+                continue
+            if (key, value) not in trailers:
+                trailers.append((key, value))
+    trailer_block = "\n".join(f"{k}: {v}" for k, v in trailers)
+
+    body_text = "\n\n".join(sections)
+    return f"{subject}\n\n{body_text}\n\n{trailer_block}\n" if body_text else f"{subject}\n\n{trailer_block}\n"
+
+
+def branch_commit_messages(repo_root: Any, branch: str, base: str = "main") -> list[str]:
+    """Full messages of ``base..branch`` commits, oldest first (empty on error)."""
+    import subprocess
+
+    res = subprocess.run(
+        ["git", "log", "--reverse", "--format=%B%x00", f"{base}..{branch}"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        return []
+    return [m.strip() for m in res.stdout.split("\x00") if m.strip()]

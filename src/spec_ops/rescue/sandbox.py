@@ -10,6 +10,7 @@ from pathlib import Path
 from ..backlog.queue import BacklogQueue
 from ..core.git_worktree import resolve_repo_root
 from ..core.models import Task
+from ..worker.commits import branch_commit_messages, compose_squash_commit_message, format_task_commit_message
 from ..worker.integration import rebase_with_inference_healing, squash_merge_and_commit
 from ..worker.merge_lock import MergeLockManager
 from ..worker.preflight import run_worktree_preflight
@@ -132,7 +133,7 @@ def finish_human_worktree(
     if diff_chk.stdout.strip():
         subprocess.run(["git", "add", "-A"], cwd=worktree_dir, capture_output=True)
         commit_res = subprocess.run(
-            ["git", "commit", "-m", f"feat({canonical_id.lower()}): {target_task.title}"],
+            ["git", "commit", "-m", format_task_commit_message(target_task, provenance="spec-ops worktree finish")],
             cwd=worktree_dir,
             capture_output=True,
             text=True,
@@ -161,10 +162,11 @@ def finish_human_worktree(
                 if not rebase_ok:
                     return False, f"Rebase conflict against main under merge lock: {rebase_msg}"
 
+            squash_msg = compose_squash_commit_message(target_task, branch_commit_messages(repo_root, branch))
             merge_ok, merge_msg = squash_merge_and_commit(
                 repo_root,
                 branch,
-                f"feat({canonical_id.lower()}): {target_task.title}",
+                squash_msg,
                 on_staged=lambda: queue.complete_task(target_task),
             )
             if not merge_ok:
